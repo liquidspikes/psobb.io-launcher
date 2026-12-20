@@ -141,6 +141,11 @@ namespace PsobbLauncher
                 StatusText.Text = "Select a server first.";
                 return;
             }
+            if (_selectedServer.AuthMode == AuthMode.Hangame)
+            {
+                StatusText.Text = "Hangame credentials are managed in EDIT, not captured from the registry.";
+                return;
+            }
 
             bool ok = _capture!.CaptureCurrentLogin(_selectedServer);
             StatusText.Text = ok
@@ -224,6 +229,12 @@ namespace PsobbLauncher
                     return;
                 }
 
+                // Write the selected server's psobb.cfg on all platforms (Windows + Wine).
+                if (_selectedServer != null)
+                {
+                    PsobbConfig.WriteForProfile(root, _selectedServer);
+                }
+
                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                 {
                     // Force WINDOW_MODE=1 in registry so the game launches windowed
@@ -232,21 +243,32 @@ namespace PsobbLauncher
                         if (key != null) key.SetValue("WINDOW_MODE", 1, Microsoft.Win32.RegistryValueKind.DWord);
                     }
 
-                    // Write the selected server's psobb.cfg for either path.
-                    if (_selectedServer != null)
+                    if (_selectedServer != null && _selectedServer.AuthMode == AuthMode.Hangame)
                     {
-                        PsobbConfig.WriteForProfile(root, _selectedServer);
-
-                        if (_selectedServer.AuthMode == AuthMode.Hangame)
+                        // Refuse to drop plaintext hangame.ini if Hangame.asi isn't installed to consume & delete it.
+                        bool hasHangameAsi = File.Exists(Path.Combine(root, "patches", "Hangame.asi"))
+                            || File.Exists(Path.Combine(root, "Hangame.asi"));
+                        if (!hasHangameAsi)
                         {
-                            // Hangame path: bypass the registry entirely. Drop creds for
-                            // the ASI to consume; the ASI deletes the file on load.
-                            WriteHangameHandoff(root, _selectedServer);
+                            DeleteStaleHangameHandoff(root);
+                            StatusText.Text = "Hangame.asi not found in patches/ or game folder; cannot launch Hangame profile.";
+                            return;
                         }
-                        else
+
+                        // Hangame path: bypass the registry entirely. Drop creds for
+                        // the ASI to consume; the ASI deletes the file on load.
+                        WriteHangameHandoff(root, _selectedServer);
+                    }
+                    else
+                    {
+                        // Clean up any leftover hangame.ini from an earlier Hangame attempt.
+                        DeleteStaleHangameHandoff(root);
+
+                        // Standard path: replay saved credentials, or clear cached password
+                        // so an uncaptured profile doesn't reuse another server's login.
+                        if (_selectedServer is null || _capture?.ApplyCredentials(_selectedServer) != true)
                         {
-                            // Standard path: registry capture-replay, unchanged.
-                            _capture?.ApplyCredentials(_selectedServer);
+                            PsoRegistry.ClearPassword();
                         }
                     }
 
@@ -256,6 +278,8 @@ namespace PsobbLauncher
                 }
                 else
                 {
+                    DeleteStaleHangameHandoff(root);
+
                     // Launch with Wine on Mac/Linux
                     ProcessStartInfo psi = new ProcessStartInfo("wine");
                     psi.Arguments = $"\"{exePath}\"";
@@ -300,6 +324,20 @@ namespace PsobbLauncher
 
             // Write with restrictive intent; the ASI deletes this on load.
             File.WriteAllText(path, contents);
+        }
+
+        private static void DeleteStaleHangameHandoff(string gameDir)
+        {
+            try
+            {
+                string path = Path.Combine(gameDir, "hangame.ini");
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Failed to delete stale hangame.ini: " + ex.Message);
+            }
         }
         private void WebsiteButton_Click(object sender, RoutedEventArgs e)
         {

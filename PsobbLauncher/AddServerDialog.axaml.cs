@@ -154,8 +154,8 @@ namespace PsobbLauncher
             profile.Name = string.IsNullOrWhiteSpace(nameBox?.Text) ? host : nameBox!.Text!.Trim();
             profile.LoginHost = host;
             profile.PatchHost = host;
-            profile.LoginPort = loginPort == 0 ? 12000 : loginPort;
-            profile.PatchPort = patchPort == 0 ? 11000 : patchPort;
+            profile.LoginPort = (loginPort >= 1 && loginPort <= 65535) ? loginPort : 12000;
+            profile.PatchPort = (patchPort >= 1 && patchPort <= 65535) ? patchPort : 11000;
 
             profile.AuthMode = hangameOn ? AuthMode.Hangame : AuthMode.Standard;
             // Empty -> null so "blank" genuinely means "use default location".
