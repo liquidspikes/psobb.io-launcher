@@ -108,13 +108,21 @@ namespace PsobbLauncher
                     if (width > 0 && height > 0)
                     {
                         string target = $"{width} x {height}";
+                        bool matched = false;
                         foreach (ComboBoxItem item in ComboResolution.Items)
                         {
                             if (item.Content?.ToString() == target)
                             {
                                 ComboResolution.SelectedItem = item;
+                                matched = true;
                                 break;
                             }
+                        }
+                        if (!matched)
+                        {
+                            var customItem = new ComboBoxItem { Content = target };
+                            ComboResolution.Items.Add(customItem);
+                            ComboResolution.SelectedItem = customItem;
                         }
                     }
                 }
@@ -238,28 +246,87 @@ namespace PsobbLauncher
                 else if (ComboMode.SelectedIndex == 1) windowed = 1;
                 else if (ComboMode.SelectedIndex == 2) windowed = 2; 
 
-                StringBuilder sbWide = new StringBuilder();
-                sbWide.AppendLine($"Windowed={windowed}");
-                if (width > 0 && height > 0)
-                {
-                    sbWide.AppendLine($"Width={width}");
-                    sbWide.AppendLine($"Height={height}");
-                }
-                sbWide.AppendLine("MSAA=1");
-                sbWide.AppendLine("SMAA=1");
-                sbWide.AppendLine("SSAO=1");
-                sbWide.AppendLine("CelShader=1");
-                sbWide.AppendLine("DOF=1");
-                sbWide.AppendLine("HDR=1");
-                
                 string hudScale = "1.0";
                 if (ComboHUDScale.SelectedItem is ComboBoxItem hudItem && hudItem.Tag != null)
-                     hudScale = hudItem.Tag.ToString() ?? "1.0";
-                sbWide.AppendLine($"HUDScale={hudScale}");
+                    hudScale = hudItem.Tag.ToString() ?? "1.0";
 
-                sbWide.AppendLine($"DebugLogsEnabled={(CheckDebugLogs.IsChecked == true ? 1 : 0)}");
+                int debugLogs = (CheckDebugLogs.IsChecked == true ? 1 : 0);
 
-                File.WriteAllText(widescreenCfg, sbWide.ToString());
+                var managedKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Windowed"] = windowed.ToString(),
+                    ["HUDScale"] = hudScale,
+                    ["DebugLogsEnabled"] = debugLogs.ToString(),
+                };
+                if (width > 0 && height > 0)
+                {
+                    managedKeys["Width"] = width.ToString();
+                    managedKeys["Height"] = height.ToString();
+                }
+
+                if (File.Exists(widescreenCfg))
+                {
+                    var outputLines = new List<string>();
+                    var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var rawLine in File.ReadAllLines(widescreenCfg))
+                    {
+                        string trimmed = rawLine.Trim();
+                        if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith(";") || trimmed.StartsWith("#") || trimmed.StartsWith("["))
+                        {
+                            outputLines.Add(rawLine);
+                            continue;
+                        }
+
+                        int eqIdx = rawLine.IndexOf('=');
+                        if (eqIdx > 0)
+                        {
+                            string key = rawLine.Substring(0, eqIdx).Trim();
+                            if (!seenKeys.Add(key))
+                            {
+                                // Drop duplicate occurrences of the same key
+                                continue;
+                            }
+                            if (managedKeys.TryGetValue(key, out string? updatedVal))
+                            {
+                                outputLines.Add($"{key}={updatedVal}");
+                                continue;
+                            }
+                        }
+
+                        outputLines.Add(rawLine);
+                    }
+
+                    foreach (var kv in managedKeys)
+                    {
+                        if (!seenKeys.Contains(kv.Key))
+                        {
+                            outputLines.Add($"{kv.Key}={kv.Value}");
+                        }
+                    }
+
+                    File.WriteAllLines(widescreenCfg, outputLines);
+                }
+                else
+                {
+                    StringBuilder sbWide = new StringBuilder();
+                    sbWide.AppendLine($"Windowed={windowed}");
+                    if (width > 0 && height > 0)
+                    {
+                        sbWide.AppendLine($"Width={width}");
+                        sbWide.AppendLine($"Height={height}");
+                    }
+                    sbWide.AppendLine("MSAA=1");
+                    sbWide.AppendLine("SMAA=1");
+                    sbWide.AppendLine("SSAO=1");
+                    sbWide.AppendLine("CelShader=1");
+                    sbWide.AppendLine("DOF=1");
+                    sbWide.AppendLine("HDR=1");
+                    sbWide.AppendLine($"HUDScale={hudScale}");
+                    sbWide.AppendLine($"DebugLogsEnabled={debugLogs}");
+
+                    File.WriteAllText(widescreenCfg, sbWide.ToString());
+                }
 
                 int frameGen = (CheckFrameGen.IsChecked == true) ? 1 : 0;
                 int targetHz = 60;
